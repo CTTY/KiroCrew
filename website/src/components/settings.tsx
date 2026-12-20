@@ -361,6 +361,9 @@ interface SettingsInputProps {
   step?: number
   disabled?: boolean
   multiline?: boolean
+  /** Longest value the control accepts, in characters. The browser enforces it,
+   *  so text being composed with an input method is not cut mid-composition. */
+  maxLength?: number
   'aria-label'?: string
   /** Backend config key this input writes. */
   configKey?: string
@@ -372,7 +375,7 @@ interface SettingsInputProps {
   after?: React.ReactNode
 }
 
-export function SettingsInput({ label, description, hint, value, onChange, onBlur, onKeyDown, onFocus, onCompositionStart, onCompositionEnd, placeholder, type = 'text', min, max, step, disabled, multiline, 'aria-label': ariaLabel, configKey, invalidMessageId, after }: SettingsInputProps) {
+export function SettingsInput({ label, description, hint, value, onChange, onBlur, onKeyDown, onFocus, onCompositionStart, onCompositionEnd, placeholder, type = 'text', min, max, step, disabled, multiline, maxLength, 'aria-label': ariaLabel, configKey, invalidMessageId, after }: SettingsInputProps) {
   // Per-instance id pairing the caption's htmlFor with the control. This is
   // what gives the single-line branch an accessible name by DEFAULT: it used
   // to render aria-label={ariaLabel} with ariaLabel undefined unless a caller
@@ -395,6 +398,7 @@ export function SettingsInput({ label, description, hint, value, onChange, onBlu
           onCompositionEnd={onCompositionEnd}
           placeholder={placeholder}
           disabled={disabled}
+          maxLength={maxLength}
           rows={3}
           aria-label={ariaLabel ?? label}
           {...errorProps}
@@ -416,6 +420,7 @@ export function SettingsInput({ label, description, hint, value, onChange, onBlu
           max={max}
           step={step}
           disabled={disabled}
+          maxLength={maxLength}
           aria-label={ariaLabel}
           {...errorProps}
           className={invalidMessageId ? 'flex-none border-danger' : 'flex-none'}

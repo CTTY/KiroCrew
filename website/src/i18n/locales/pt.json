@@ -19976,6 +19976,8 @@
         "polish_desc": "Envia o texto final, nunca o áudio, ao modelo de IA com que você já conversa, que corrige pontuação e maiúsculas. Suas palavras nunca são alteradas.",
         "dictation_note": "Avisar o agente de que foi ditado",
         "dictation_note_desc": "Acrescenta ao fim de uma mensagem com texto ditado uma nota avisando o agente de que ela pode conter erros de transcrição. Mensagens que você só digitou nunca a recebem, e a nota também aparece na conversa.",
+        "initial_prompt": "Dica de reconhecimento",
+        "initial_prompt_desc": "Texto que o modelo lê antes de cada gravação e cujo estilo ele continua. Escreva uma frase do jeito que você fala, com os nomes e termos que ele entende errado. Se você mistura idiomas, misture-os do mesmo jeito.",
         "polish_desc_summary": "Envia o texto, nunca o áudio, ao modelo com que você conversa.",
         "model_slow_on_cpu": "Nesta máquina é mais lento que o tempo real, então a transcrição atrasa em relação à sua fala. Ainda é o mais preciso para entrada multilíngue e mista.",
         "section_fine_tuning": "Ajuste fino",

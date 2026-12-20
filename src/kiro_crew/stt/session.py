@@ -33,7 +33,9 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from kiro_crew.stt import engine as engine_mod
-from kiro_crew.stt import models, telemetry
+from kiro_crew.stt import models
+from kiro_crew.stt import prompt as prompt_mod
+from kiro_crew.stt import telemetry
 from kiro_crew.stt.engine import LoadedKey
 from kiro_crew.stt.hallucinations import filter_hallucinations
 from kiro_crew.stt.limits import (
@@ -209,6 +211,7 @@ class LocalSession:
         *,
         model_name: str = models.DEFAULT_MODEL,
         language: str = "",
+        initial_prompt: str = "",
         silence_ms: int = DEFAULT_SILENCE_MS,
         partial_interval_ms: int = DEFAULT_PARTIAL_INTERVAL_MS,
         idle_evict_secs: int = engine_mod.DEFAULT_IDLE_EVICT_SECS,
@@ -217,6 +220,9 @@ class LocalSession:
     ) -> None:
         self._model_name = model_name
         self._language = language
+        # Read before every decode of this session, partials included, so the text
+        # on screen while speaking is spelled the way the final will be.
+        self._initial_prompt = initial_prompt
         self._partial_interval = max(MIN_PARTIAL_INTERVAL_MS / 1000.0, partial_interval_ms / 1000.0)
         self._engine = engine_mod.shared_engine(
             idle_evict_secs=idle_evict_secs, timeout_secs=timeout_secs, threads=threads
@@ -403,8 +409,10 @@ class LocalSession:
         if not self._reload_if_released():
             return []
         try:
-            text = await self._engine.decode(
+            text = await prompt_mod.decode(
+                self._engine,
                 _padded(phrase),
+                self._initial_prompt,
                 superseding=True,
                 expect=self._key,
                 abort_if=self._partial_obsolete,
@@ -491,7 +499,13 @@ class LocalSession:
             return SttEvent(KIND_FINAL, text="", audio_end_sample=audio_end_sample)
         padded = _padded(audio)
         try:
-            text = await self._engine.decode(padded, expect=self._key, kind=telemetry.KIND_FINAL)
+            text = await prompt_mod.decode(
+                self._engine,
+                padded,
+                self._initial_prompt,
+                expect=self._key,
+                kind=telemetry.KIND_FINAL,
+            )
             if not text and self._engine.loaded_key != self._key:
                 # The engine refuses a decode whose model a concurrent session replaced
                 # (e.g. `stt.model` changed mid-meeting) by returning "", which would
@@ -502,8 +516,12 @@ class LocalSession:
                 if not result.ok:
                     return SttEvent(KIND_ERROR, text=result.detail, code=result.code)
                 self._key = self._engine.loaded_key
-                text = await self._engine.decode(
-                    padded, expect=self._key, kind=telemetry.KIND_FINAL
+                text = await prompt_mod.decode(
+                    self._engine,
+                    padded,
+                    self._initial_prompt,
+                    expect=self._key,
+                    kind=telemetry.KIND_FINAL,
                 )
         except engine_mod.DecodeFailed as exc:
             # The one decode whose failure the user has to be told about: this is the
@@ -553,8 +571,10 @@ class LocalSession:
         if not _is_audible(phrase):
             return False
         try:
-            text = await self._engine.decode(
+            text = await prompt_mod.decode(
+                self._engine,
                 _padded(phrase),
+                self._initial_prompt,
                 superseding=True,
                 expect=self._key,
                 abort_if=self._partial_obsolete,
@@ -626,6 +646,7 @@ async def transcribe_pcm(
     *,
     model_name: str = models.DEFAULT_MODEL,
     language: str = "",
+    initial_prompt: str = "",
     idle_evict_secs: int = engine_mod.DEFAULT_IDLE_EVICT_SECS,
     timeout_secs: int = engine_mod.DEFAULT_TIMEOUT_SECS,
     threads: int | None = None,
@@ -660,13 +681,17 @@ async def transcribe_pcm(
         # live path's finals would flatter a number the live path never achieves.
         # Telling them apart is what lets a diagnostic answer "is dictation slow, or
         # is this host slow" separately for the two entry points.
-        text = await eng.decode(padded, expect=expected, kind=telemetry.KIND_BATCH)
+        text = await prompt_mod.decode(
+            eng, padded, initial_prompt, expect=expected, kind=telemetry.KIND_BATCH
+        )
         if not text and eng.loaded_key != expected:
             result = await eng.ensure_loaded(model_name, language)
             if not result.ok:
                 return "", result
             expected = eng.loaded_key
-            text = await eng.decode(padded, expect=expected, kind=telemetry.KIND_BATCH)
+            text = await prompt_mod.decode(
+                eng, padded, initial_prompt, expect=expected, kind=telemetry.KIND_BATCH
+            )
             if not text and eng.loaded_key != expected:
                 # The retry was refused as well: a second concurrent swap landed
                 # before this decode took the lock. That ``""`` is a refusal, not

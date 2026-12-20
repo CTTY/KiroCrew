@@ -49,6 +49,7 @@ from kiro_crew.dashboard.stt_stream import PROVIDER_LOCAL, streaming_providers
 from kiro_crew.speech_languages import COMMON_LANGUAGE_CODES
 from kiro_crew.stt import decoder as stt_decoder
 from kiro_crew.stt import models as stt_models
+from kiro_crew.stt import prompt as stt_prompt
 from kiro_crew.stt.limits import (
     MAX_IDLE_EVICT_SECS,
     MAX_INTERVAL_MS,
@@ -337,6 +338,13 @@ async def api_stt_config(request: web.Request) -> web.Response:
                     stt_section["transcribe_languages"] = languages
             if "language_code" in body and isinstance(body["language_code"], str):
                 stt_section["language_code"] = body["language_code"]
+            # Through the loader's own rule, stored as the loader would keep it
+            # (whitespace runs folded). ``""`` clears it; a value the loader would
+            # drop is skipped, leaving the stored prompt in force.
+            if "initial_prompt" in body:
+                initial_prompt = stt_prompt.usable_prompt(body["initial_prompt"])
+                if initial_prompt is not None:
+                    stt_section["initial_prompt"] = initial_prompt
             if "streaming" in body and isinstance(body["streaming"], bool):
                 stt_section["streaming"] = body["streaming"]
             if "endpointing" in body and isinstance(body["endpointing"], bool):
@@ -501,6 +509,9 @@ async def api_stt_config(request: web.Request) -> web.Response:
             "transcribe_languages_min": TRANSCRIBE_LANGUAGES_MIN,
             "transcribe_languages_max": TRANSCRIBE_LANGUAGES_MAX,
             "language_code": cfg.stt.effective_language_code,
+            "initial_prompt": cfg.stt.initial_prompt,
+            # The field's length limit, from the constant the PUT and the loader use.
+            "initial_prompt_max_chars": stt_prompt.PROMPT_MAX_CHARS,
             "silence_ms": cfg.stt.silence_ms,
             "partial_interval_ms": cfg.stt.partial_interval_ms,
             "idle_evict_secs": cfg.stt.idle_evict_secs,

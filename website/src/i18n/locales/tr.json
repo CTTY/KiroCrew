@@ -21358,6 +21358,8 @@
         "desktop_app_ships_no_decoder_homebrew_hint": "{{productName}} masaüstü uygulamasının bu sürümü FFmpeg içermiyor. Homebrew ile yüklemek için aşağıdaki komutu kopyalayıp Terminal'e yapıştırın. Homebrew henüz yüklü değilse önce <0>brew.sh</0> adresinden edinin.",
         "dictation_note": "Ajana bunun dikte edildiğini bildir",
         "dictation_note_desc": "Dikte edilmiş metin içeren bir mesajın sonuna, ajana metnin döküm hataları içerebileceğini bildiren bir not ekler. Yalnızca yazdığınız mesajlara bu not eklenmez; not dökümde de görünür.",
+        "initial_prompt": "Tanıma ipucu",
+        "initial_prompt_desc": "Modelin her kayıttan önce okuduğu ve üslubunu sürdürdüğü metin. Yanlış duyduğu adları ve terimleri içeren, konuştuğunuz gibi bir cümle yazın. Dilleri karıştırıyorsanız aynı şekilde karıştırın.",
         "dictation_panel": "Dikte paneli",
         "download_decoder": "Kod çözücüyü indir",
         "download_failed": "İndirme başlatılamadı.",

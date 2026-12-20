@@ -500,6 +500,7 @@ export const SETTINGS_KEYWORDS: Record<string, string[]> = {
   'voice.model': ['speech recognition model', 'whisper model', 'dictation model'],
   'voice.provider': ['dictation provider', 'speech to text service', 'amazon transcribe', 'local whisper'],
   'voice.provider-2': ['text to speech provider', 'amazon polly', 'tts provider', 'built-in voice'],
+  'voice.recognition-hint': ['whisper prompt', 'initial prompt', 'teach dictation my terms', 'english words in chinese dictation', 'spell project names right'],
   'voice.send-when-i-stop-recording': ['send when recording stops', 'auto send voice message'],
   'voice.shortcut-key': ['voice hotkey', 'dictation hotkey', 'push to talk key', 'right option key', 'mic shortcut'],
   'voice.slide-up-and-right-to-send': ['swipe to send voice', 'slide to send', 'mobile voice gesture'],

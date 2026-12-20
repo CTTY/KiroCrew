@@ -3244,6 +3244,15 @@
       "guidable": true
     },
     {
+      "id": "voice.recognition-hint",
+      "label": "Recognition hint",
+      "tab": "voice",
+      "route": "/settings/voice?highlight=key%3Astt.initial_prompt",
+      "hint": "Text the model reads before each recording and continues in the style of. Write a sentence the way you speak, with the names and terms it mishears. For mixed languages, mix them the same way.",
+      "configKey": "stt.initial_prompt",
+      "guidable": true
+    },
+    {
       "id": "voice.send-when-i-stop-recording",
       "label": "Send when I stop recording",
       "tab": "voice",

@@ -36,6 +36,7 @@ import { PttTestStrip } from '../../components/PttTestStrip'
 import { PointerHoldConfig } from './SttPointerHoldSettings'
 import AwsConsentGate from '../../components/AwsConsentGate'
 import SttRetentionNote from './SttRetentionNote'
+import SttRecognitionHint from './SttRecognitionHint'
 import SpeechProviderNotice from '../../components/SpeechProviderNotice'
 import { parseSpeechProviders, speechProviderNotice, speechProviderOptions } from '../../lib/speechProviders'
 import {
@@ -102,6 +103,9 @@ interface SttConfig {
   /** Owner only: the folder a custom model file has to be in. */
   custom_model_dir?: string
   language_code?: string
+  /** Text the local model reads before every recording; '' for none. */
+  initial_prompt?: string
+  initial_prompt_max_chars?: number
   /** Whether a fast model tidies the finished transcript. Off unless turned on. */
   polish?: boolean
   /** Served provider entries (see lib/speechProviders). An older gateway sends bare names. */
@@ -1632,6 +1636,17 @@ export default function SttSettings({ cardIndex }: {
           <SettingsToggle label={i18nT('pages.settings.sttSettings.dictation_panel')} hint={i18nT('pages.settings.sttSettings.show_an_animated_panel_while_recording_instead_of')} checked={stt.dictation_panel !== false} onChange={v => set({ dictation_panel: v })} disabled={saving} />
 
           <SettingsToggle label={i18nT('pages.settings.sttSettings.dictation_note')} hint={i18nT('pages.settings.sttSettings.dictation_note_desc')} checked={!!stt.dictation_note} onChange={v => set({ dictation_note: v })} disabled={saving} configKey="stt.dictation_note" />
+
+          {/* The local provider's alone, like the thread picker below: no other
+              recogniser reads it. */}
+          {isLocal && (
+            <SttRecognitionHint
+              value={stt.initial_prompt || ''}
+              maxChars={stt.initial_prompt_max_chars}
+              disabled={saving}
+              onCommit={v => set({ initial_prompt: v })}
+            />
+          )}
 
           {/* The thread picker is the local provider's alone: the others run their
               recogniser somewhere this setting cannot reach. Its options come from

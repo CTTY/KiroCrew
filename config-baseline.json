@@ -5915,6 +5915,7 @@
         "custom_model_path": "",
         "custom_model_sha256": "",
         "language_code": "auto",
+        "initial_prompt": "",
         "polish": false,
         "streaming": true,
         "silence_ms": 700,
@@ -6028,6 +6029,20 @@
       "hasChildren": false,
       "enumValues": null,
       "defaultValue": "auto"
+    },
+    {
+      "path": "stt.initial_prompt",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "label": "Recognition Hint",
+      "help": "Text the local model reads before every recording and then continues in the style of (`local` provider only). Write a sentence or two the way you speak, with the names and terms it mishears: for speech that mixes languages, a sentence that mixes them the same way, such as Chinese with the English terms left in English. The model reads only the end of a long hint, so keep it short; at most 1000 characters. Empty uses none.",
+      "hasChildren": false,
+      "enumValues": null,
+      "defaultValue": ""
     },
     {
       "path": "stt.polish",

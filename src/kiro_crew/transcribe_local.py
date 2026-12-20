@@ -320,6 +320,7 @@ async def _transcribe_local(audio_path: str, stt_config) -> str | None:  # type:
         pcm,
         model_name=stt_config.model,
         language=_whisper_language(stt_config.language_code),
+        initial_prompt=stt_config.initial_prompt,
         idle_evict_secs=stt_config.idle_evict_secs,
         timeout_secs=stt_config.timeout_secs,
         threads=stt_config.threads,

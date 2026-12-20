@@ -22,6 +22,8 @@ from kiro_crew.stt.models import DEFAULT_MODEL as _STT_DEFAULT_MODEL
 from kiro_crew.stt.models import resolve as _resolve_stt_model
 from kiro_crew.stt.models import valid_custom_path as _valid_stt_custom_path
 from kiro_crew.stt.models import valid_custom_sha256 as _valid_stt_custom_sha256
+from kiro_crew.stt.prompt import PROMPT_MAX_CHARS as _STT_PROMPT_MAX_CHARS
+from kiro_crew.stt.prompt import usable_prompt as _usable_stt_prompt
 
 logger = logging.getLogger("kiro_crew.config.loader")
 
@@ -460,6 +462,33 @@ def _validated_stt_custom_sha256(value: object) -> str:
     return digest
 
 
+def _validated_stt_initial_prompt(value: object) -> str:
+    """Return a usable ``stt.initial_prompt``, else ``""``.
+
+    Degrades rather than failing the load, like the fields above: dictation keeps
+    working without the prompt, and the notice says why. A ``null`` is the absent
+    key and says nothing. The rejected value is described, never quoted: the field
+    holds free text a person wrote, and the log ring is readable by more people
+    than the setting is.
+    """
+    if value is None:
+        return field_default(SttConfig, "initial_prompt")
+    prompt = _usable_stt_prompt(value)
+    if prompt is not None:
+        return prompt
+    # Once per disk read of the config files: ``load()`` runs this on every call.
+    from kiro_crew.config.sections_agent_fields import _warn_agent_field_once
+
+    shape = f"str of length {len(value)}" if isinstance(value, str) else type(value).__name__
+    _warn_agent_field_once(
+        "Ignoring stt.initial_prompt (%s): it must be text of at most %d characters; "
+        "dictation runs without it",
+        shape,
+        _STT_PROMPT_MAX_CHARS,
+    )
+    return ""
+
+
 @dataclass
 class SttConfig:
     """Speech-to-text configuration.
@@ -543,6 +572,19 @@ class SttConfig:
             "Language Code",
             "Language for speech recognition (e.g. zh-CN, en-US). The local provider "
             "defaults to auto-detect; choosing a language can improve short dictation.",
+        ),
+    )
+    initial_prompt: str = field(
+        default="",
+        metadata=_meta(
+            "Recognition Hint",
+            "Text the local model reads before every recording and then continues in "
+            "the style of (`local` provider only). Write a sentence or two the way "
+            "you speak, with the names and terms it mishears: for speech that mixes "
+            "languages, a sentence that mixes them the same way, such as Chinese with "
+            "the English terms left in English. The model reads only the end of a "
+            f"long hint, so keep it short; at most {_STT_PROMPT_MAX_CHARS} characters. "
+            "Empty uses none.",
         ),
     )
     polish: bool = field(

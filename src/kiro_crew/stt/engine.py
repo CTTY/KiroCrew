@@ -273,6 +273,7 @@ def _decode_handed_over(
     pcm: np.ndarray,
     should_abort: Callable[[], bool],
     audio_ctx: int,
+    prompt: str,
 ) -> list[Any]:
     """:func:`_decode_segments` on the one model in *handoff*, taken out of it first.
 
@@ -290,7 +291,7 @@ def _decode_handed_over(
     thread pops. :meth:`WhisperEngine._unload_locked` relies on both.
     """
     model = handoff.pop()
-    return _decode_segments(model, pcm, should_abort, audio_ctx)
+    return _decode_segments(model, pcm, should_abort, audio_ctx, prompt)
 
 
 def _decode_segments(
@@ -298,6 +299,7 @@ def _decode_segments(
     pcm: np.ndarray,
     should_abort: Callable[[], bool],
     audio_ctx: int = 0,
+    prompt: str = "",
 ) -> list[Any]:
     """Run one whisper.cpp decode, raising :class:`DecodeFailed` on a native failure.
 
@@ -318,11 +320,13 @@ def _decode_segments(
     expected (renamed member, unreachable extension). That loses only the status;
     :meth:`WhisperEngine.decode` still raises on exceptions and timeouts.
 
-    ``audio_ctx`` (encoder frames, ``0`` = full window) applies to this call only:
-    it is set on the shared params object and restored before returning, so the
-    next decode gets its own window. The fallback decodes at the full window,
-    because ``Model.transcribe`` stores any parameter permanently; so does a binding
-    whose params lack ``audio_ctx``, where setting it would fail every preview.
+    ``audio_ctx`` (encoder frames, ``0`` = full window) and ``prompt`` (the text the
+    model reads before the audio, ``""`` = none) apply to this call only: each is
+    set on the shared params object and restored before returning, so the next
+    decode gets its own window and its own caller's prompt, or none. The fallback
+    decodes at the full window with no prompt, because ``Model.transcribe`` stores
+    any parameter permanently; so does a binding whose params lack the attribute,
+    where setting it would fail every decode that asked for it.
     """
     ctx = getattr(model, "_ctx", None)
     params = getattr(model, "_params", None)
@@ -335,15 +339,19 @@ def _decode_segments(
     # new-segment callback from some other caller would otherwise still fire.
     binding.assign_new_segment_callback(params, None)
     binding.assign_abort_callback(params, should_abort)
+    per_call: dict[str, Any] = {}
     if audio_ctx and hasattr(params, "audio_ctx"):
-        full_ctx = params.audio_ctx
-        params.audio_ctx = audio_ctx
-        try:
-            status = binding.whisper_full(ctx, params, pcm, pcm.size)
-        finally:
-            params.audio_ctx = full_ctx
-    else:
+        per_call["audio_ctx"] = audio_ctx
+    if prompt and hasattr(params, "initial_prompt"):
+        per_call["initial_prompt"] = prompt
+    resident = {name: getattr(params, name) for name in per_call}
+    try:
+        for name, value in per_call.items():
+            setattr(params, name, value)
         status = binding.whisper_full(ctx, params, pcm, pcm.size)
+    finally:
+        for name, value in resident.items():
+            setattr(params, name, value)
     if status != _WHISPER_OK:
         if should_abort():
             return []
@@ -799,7 +807,9 @@ class WhisperEngine:
             n_threads=key.n_threads,
             language=key.language or "auto",
             # Each utterance is independent, so carrying decoder context across
-            # calls would let one dictation seed the next one's prompt.
+            # calls would let one dictation seed the next one's prompt. This drops
+            # only what earlier decodes produced: a per-call `initial_prompt`
+            # (`_decode_segments`) still conditions the decode it is set for.
             no_context=True,
             no_timestamps=True,
             # Suppresses the model's non-speech token class at decode time. The
@@ -876,6 +886,7 @@ class WhisperEngine:
         abort_if: Callable[[], bool] | None = None,
         kind: str = telemetry.KIND_FINAL,
         sized_window: bool = False,
+        prompt: str = "",
     ) -> str:
         """Transcribe mono float32 16 kHz audio, returning cleaned text.
 
@@ -903,6 +914,13 @@ class WhisperEngine:
         loaded model after :data:`PREVIEW_WINDOW_MAX_STRIKES` sized decodes in a row
         took over :data:`PREVIEW_WINDOW_SLOWDOWN` times the full window
         (:meth:`_note_window_cost`).
+
+        ``prompt`` is text the model reads before this audio and continues in the
+        style of (``stt.initial_prompt``). It belongs to the call, not to the loaded
+        context, so sessions with different prompts share one resident model and a
+        changed prompt costs no reload. A caller with a prompt goes through
+        :func:`kiro_crew.stt.prompt.decode`, which keeps the model from answering
+        with the prompt itself.
 
         Raises :class:`DecodeFailed` when the native call raised, reported a non-zero
         status, or timed out and was aborted. Returns ``""`` only for no resident
@@ -977,7 +995,13 @@ class WhisperEngine:
                 # `_decode_handed_over`. The worker's own frame holds the model while
                 # the native call runs, which is the reference `_retire_decode` counts on.
                 future = loop.run_in_executor(
-                    stt_executor(), _decode_handed_over, [model], pcm, should_abort, audio_ctx
+                    stt_executor(),
+                    _decode_handed_over,
+                    [model],
+                    pcm,
+                    should_abort,
+                    audio_ctx,
+                    prompt,
                 )
                 # `asyncio.wait`, not `wait_for`: `wait_for` would cancel the wrapper,
                 # leave the thread inside `whisper_full` and release the decode lock,

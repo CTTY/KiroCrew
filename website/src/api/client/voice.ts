@@ -32,6 +32,8 @@ export function createVoiceEndpoints({ post, put, j, jfetch: fetch }: ClientTran
       custom_model_path?: string
       custom_model_sha256?: string
       language_code?: string
+      /** Text the local model reads before every recording; '' clears it. */
+      initial_prompt?: string
       polish?: boolean
     }) => put('/api/config/stt', body).then(j),
     // Recogniser availability plus the model catalog and the progress of any

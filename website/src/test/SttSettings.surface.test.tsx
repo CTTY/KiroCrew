@@ -547,6 +547,39 @@ describe('Voice panel keeps only the necessary decisions on its surface', () => 
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'))
   })
 
+  it('keeps the recognition hint under Fine-tuning and saves it once, folded, on blur', async () => {
+    mountPanel({ initial_prompt: '', initial_prompt_max_chars: 1000 })
+    await waitFor(() => expect(screen.getByRole('button', { name: /fine-tuning/i })).toBeTruthy())
+    expect(screen.queryByLabelText('Recognition hint')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /fine-tuning/i }))
+    const box = await screen.findByLabelText('Recognition hint') as HTMLTextAreaElement
+    expect(box.maxLength).toBe(1000)
+
+    // Typing saves nothing: the config file is written when the box is left.
+    fireEvent.change(box, { target: { value: '我们看一下这个 PR，\ncommit 之后  retry' } })
+    expect(mockApi.saveSttConfig).not.toHaveBeenCalled()
+    fireEvent.blur(box)
+    await waitFor(() => expect(mockApi.saveSttConfig).toHaveBeenCalledWith({
+      initial_prompt: '我们看一下这个 PR， commit 之后 retry',
+    }))
+    await waitFor(() => expect(box.value).toBe('我们看一下这个 PR， commit 之后 retry'))
+
+    // A blur that changed only spacing is not a second save.
+    fireEvent.change(box, { target: { value: '我们看一下这个 PR， commit 之后 retry\n' } })
+    fireEvent.blur(box)
+    await waitFor(() => expect(box.value).toBe('我们看一下这个 PR， commit 之后 retry'))
+    expect(mockApi.saveSttConfig).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers no recognition hint for a provider that does not read one', async () => {
+    mountPanel({ provider: 'transcribe', initial_prompt: 'Kiro Crew' })
+    await waitFor(() => expect(screen.getByRole('button', { name: /fine-tuning/i })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: /fine-tuning/i }))
+    await screen.findByRole('switch', { name: /tell the agent this was dictated/i })
+    expect(screen.queryByLabelText('Recognition hint')).toBeNull()
+  })
+
   it('reaches the key binding through its own group, two levels down', async () => {
     mountPanel()
     await waitFor(() => expect(screen.getByRole('button', { name: /fine-tuning/i })).toBeTruthy())

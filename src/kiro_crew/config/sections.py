@@ -559,6 +559,7 @@ from kiro_crew.config.sections_stt import (  # noqa: F401
     SttConfig,
     _validated_stt_custom_path,
     _validated_stt_custom_sha256,
+    _validated_stt_initial_prompt,
     _validated_stt_model,
     _validated_stt_provider,
     _validated_stt_threads,

@@ -418,6 +418,7 @@ class TestTranscribeAudio:
             provider="local",
             model="small",
             language_code="fr-FR",
+            initial_prompt="Kiro Crew, iceberg-rust",
             idle_evict_secs=42,
             timeout_secs=10,
         )
@@ -433,6 +434,8 @@ class TestTranscribeAudio:
         assert seen["model_name"] == "small"
         # The configured locale is reduced to what whisper names its languages by.
         assert seen["language"] == "fr"
+        # A voice memo is spelled the way live dictation is.
+        assert seen["initial_prompt"] == "Kiro Crew, iceberg-rust"
         assert seen["idle_evict_secs"] == 42
         assert seen["timeout_secs"] == 10
         assert seen["pcm"].dtype == np.float32

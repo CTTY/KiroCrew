@@ -128,6 +128,7 @@ async def _run_local_session(
         session = stt.LocalSession(
             model_name=cfg.stt.model,
             language=_whisper_language(cfg.stt.language_code),
+            initial_prompt=cfg.stt.initial_prompt,
             silence_ms=cfg.stt.silence_ms,
             partial_interval_ms=cfg.stt.partial_interval_ms,
             idle_evict_secs=cfg.stt.idle_evict_secs,

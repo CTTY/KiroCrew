@@ -1262,6 +1262,7 @@ def _build_stt_config(stt_data: dict) -> SttConfig:
         # Reached through the module rather than re-exported: the loader facade's
         # import list from `sections` is a frozen pre-split snapshot
         # (test_config_module_boundaries), so a new name must not join it.
+        initial_prompt=_sections._validated_stt_initial_prompt(section.get("initial_prompt")),
         polish=section.read("polish", _safe_bool),
         streaming=section.read("streaming", _safe_bool),
         silence_ms=section.read(

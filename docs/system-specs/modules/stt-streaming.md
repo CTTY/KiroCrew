@@ -928,6 +928,60 @@ resolves `auto` to `en-US` only for those providers. Switching back to local res
 automatic detection. Explicit choices such as `en-US` and `zh-CN` remain unchanged
 in both storage and recognition; only the local provider offers `auto` in its picker.
 
+**The prompt.** `stt.initial_prompt` is text the model reads before the audio, as
+if it had just transcribed it, and then continues in the style of. It is how a
+person tells a general model what their dictation looks like: a sentence written
+the way they speak, such as Chinese with the English terms left in English, or the
+names of their projects. Without it the model picks one language for a recording
+and spells the other language's words in it. `kiro_crew.stt.prompt` owns the rule,
+and three properties hold:
+
+- **It belongs to one decode, not to the loaded model.** `WhisperEngine.decode`
+  takes `prompt`, and `_decode_segments` sets `initial_prompt` on the shared native
+  params for that call and restores it afterwards, the way it sizes the encoder
+  window. It is not part of `LoadedKey`, so changing the prompt costs no reload,
+  the boot prewarm needs no prompt to match, and a session with a prompt and a
+  voice memo without one share the resident model. The context is still built with
+  `no_context=True`: that drops only text earlier decodes produced, never the
+  prompt of the current one. The `Model.transcribe` fallback and a binding whose
+  params lack `initial_prompt` decode without it, because that path stores any
+  parameter permanently.
+- **Every local decode carries it**: partial, phrase commit, final
+  (`LocalSession(initial_prompt=...)`) and batch (`transcribe_pcm`), so the text on
+  screen while speaking is spelled the way the final will be and a voice memo is
+  spelled the way live dictation is. The prewarm decode carries none.
+- **The prompt alone is never delivered as a transcript.** A model given a prompt
+  and audio with no speech in it continues the prompt: measured with `base` on
+  three seconds of room noise, it answered with the prompt's first forty characters
+  (one changed), and with another prompt its last three words. `prompt.echoes`
+  calls a transcript suspect when one unbroken run of the prompt makes up at least
+  half of its letters and digits. Suspect is not a verdict: someone who says a
+  phrase from their own prompt produces the same text, and that is the case the
+  prompt exists for. So `prompt.decode`, the one entry point a caller with a prompt
+  uses, settles it against the audio: it decodes the recording once more without
+  the prompt and keeps the prompted transcript only when the two agree
+  (`SequenceMatcher.ratio` of at least 0.5 over letters and digits); otherwise the
+  second decode is the answer. Two decodes of real speech differ in how the terms
+  are spelled and agree on the rest; on audio with no speech the second is empty or
+  an unrelated filler. A transcript that resembles the prompt is therefore
+  delivered only when a decode with nothing to copy bears it out, and a recording
+  with no speech gets what it would get with no prompt configured. The second
+  decode is paid only for audio
+  with no speech in it and for an utterance that is mostly a phrase from the
+  prompt. An empty first answer is never suspect, so the `expect` refusal the swap
+  retry below reads still arrives after one decode.
+
+One rule, `prompt.usable_prompt`, decides the stored value for `PUT
+/api/config/stt` and for the loader: whitespace runs and line breaks fold to one
+space, control characters and lone surrogates are dropped (a NUL would end the C
+string the prompt travels in), and a value over `PROMPT_MAX_CHARS` (1000) is
+unusable. whisper.cpp reads only the last half of the model's text context, 224
+tokens, so a longer prompt would only lose its head. The PUT skips an unusable
+value like any other malformed field; the loader degrades it to none with one
+warning that describes the value's shape and never quotes it. Only the `local`
+provider reads the prompt; Settings shows the field for that provider alone.
+`test/test_stt_prompt.py` pins each property.
+
 **The final.** One decode of the entire buffer, so the text that reaches the
 message box has the full context the model would have had if it had never been
 streamed, followed by `filter_hallucinations`. Partials are fast and approximate

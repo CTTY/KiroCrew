@@ -628,8 +628,8 @@ class TestLocalStreamingSession:
 
         The frontend cannot tell the three providers apart, so this branch has to
         produce the same ``ready`` / ``partial`` / ``final`` frames from a completely
-        different recogniser. The session's config also has to reach it: a language
-        or silence window that stops being threaded through leaves recognition
+        different recogniser. The session's config also has to reach it: a language,
+        prompt or silence window that stops being threaded through leaves recognition
         working and every setting inert.
         """
         session = self._install(
@@ -641,6 +641,7 @@ class TestLocalStreamingSession:
                 ]
             ),
             language_code="fr-FR",
+            initial_prompt="Kiro Crew, iceberg-rust",
             silence_ms=900,
         )
         async with TestClient(TestServer(_make_app())) as client:
@@ -653,6 +654,7 @@ class TestLocalStreamingSession:
             await ws.close()
         # `fr-FR` reduced to the bare language whisper names, not passed through.
         assert session.kwargs["language"] == "fr"
+        assert session.kwargs["initial_prompt"] == "Kiro Crew, iceberg-rust"
         assert session.kwargs["silence_ms"] == 900
         # The final already went out, so teardown must ABANDON the audio rather than
         # spend a second full-buffer decode on the one shared model.

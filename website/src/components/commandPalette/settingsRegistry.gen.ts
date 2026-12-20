@@ -4667,6 +4667,16 @@ export const SETTINGS_REGISTRY: SettingEntry[] =
     "settingId": "voice.provider-2"
   },
   {
+    "id": "voice.recognition-hint",
+    "label": "Recognition hint",
+    "labelKey": "pages.settings.sttSettings.initial_prompt",
+    "hint": "Text the model reads before each recording and continues in the style of. Write a sentence the way you speak, with the names and terms it mishears. For mixed languages, mix them the same way.",
+    "tab": "voice",
+    "type": "input",
+    "occurrence": 1,
+    "configKey": "stt.initial_prompt"
+  },
+  {
     "id": "voice.send-when-i-stop-recording",
     "label": "Send when I stop recording",
     "labelKey": "pages.settings.sttSettings.submit_on_release",

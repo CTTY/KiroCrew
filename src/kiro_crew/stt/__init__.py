@@ -5,6 +5,8 @@ The package is layered so each piece can be tested without the one above it:
 - :mod:`kiro_crew.stt.limits`: the numbers configuration can set, and nothing else.
 - :mod:`kiro_crew.stt.models`: the sha256-pinned model catalog and its downloader.
 - :mod:`kiro_crew.stt.hallucinations`: suppression of the recogniser's own artefacts.
+- :mod:`kiro_crew.stt.prompt`: the text the model reads before a recording, and the
+  decode that keeps the model from answering with it.
 - :mod:`kiro_crew.stt.vad`: voice-activity detection and utterance endpointing.
 - :mod:`kiro_crew.stt.engine`: the resident model, and the lock discipline around it.
 - :mod:`kiro_crew.stt.session`: a live session turning PCM into partials and a final.
