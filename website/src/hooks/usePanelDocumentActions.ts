@@ -35,17 +35,16 @@ export interface PanelDocumentActionsOptions {
   onOpened?: (slot?: string | null) => void
 }
 
-/** A save the gateway refused because the file no longer holds `expected`. */
+/** A save the gateway refused because the file does not hold `expected`. */
 export class FileChangedOnDiskError extends Error {
   readonly code = 'file_changed'
   constructor() { super(i18nT('components.markdownPanel.file_changed_on_disk')) }
 }
 
 /** Write a file's new content. `slot` names the chat, so the gateway refuses a
- *  write for one that runs remotely. `expected` is the text the editor opened or
- *  last saved: a file that changed since is left alone and the save throws
- *  {@link FileChangedOnDiskError}. Without it the write replaces whatever is on
- *  disk. Shared with the file pop-out window. */
+ *  write for one that runs remotely. With `expected` (the text the editor read
+ *  or last saved), a file that changed since throws {@link FileChangedOnDiskError}.
+ *  Shared with the file pop-out window. */
 export async function writeFile(filePath: string, content: string, slot: string | null | undefined, expected?: string): Promise<void> {
   const res = await apiTransport.request('/api/file-write' + (slot ? '?slot=' + encodeURIComponent(slot) : ''), {
     method: 'POST',

@@ -95,8 +95,7 @@ interface Props {
    *  the caller has no verdict to report and the stored one stands. `partial`
    *  travels the same way, for the same read. */
   onDiskContent?: (c: string, binary?: boolean, partial?: PartialCause | false) => void
-  /** `expected` is the saved baseline the write must still find on disk;
-   *  undefined overwrites. A refused save throws an error with code `file_changed`. */
+  /** `expected`: the baseline the disk must hold, else it throws code `file_changed`. */
   onSave: (filePath: string, content: string, expected?: string) => Promise<void>
   onClose: () => void
   liveWatch?: boolean
@@ -1083,14 +1082,23 @@ export default memo(forwardRef<MarkdownPanelHandle, Props>(function MarkdownPane
   const editGenRef = useRef(0)
   /** Set when the gateway refused a save because the file changed on disk. */
   const [staleSave, setStaleSave] = useState(false)
-  // `expected` undefined is the explicit overwrite: the write replaces the disk.
-  const saveBuffer = useCallback(async (expected: string | undefined) => {
+  // The text the next save must find on disk; a save moves it before the host re-renders.
+  const baselineRef = useRef(savedBaseline)
+  useEffect(() => { baselineRef.current = savedBaseline }, [savedBaseline])
+  const savingRef = useRef(false)
+  // True when the disk now holds the buffer. `overwrite` sends no baseline.
+  const saveBuffer = useCallback(async (overwrite: boolean): Promise<boolean> => {
     // Every path to a save (button, Cmd+S, Snapshot) lands here.
-    if (partial) { setSaveError(i18nT('components.markdownPanel.partial_copy_cannot_save', { reason: partialReason(partial) })); return }
+    if (partial) { setSaveError(i18nT('components.markdownPanel.partial_copy_cannot_save', { reason: partialReason(partial) })); return false }
+    // One at a time: a second save would read the first one's write as a change.
+    if (savingRef.current) return false
+    savingRef.current = true
     setSaving(true); setSaveError(null); setStaleSave(false)
     const editGen = editGenRef.current
+    const expected = overwrite ? undefined : baselineRef.current
     try {
       await (expected === undefined ? onSave(filePath, content) : onSave(filePath, content, expected))
+      if (baselineRef.current !== undefined) baselineRef.current = content
       // The disk now holds `content`, so whatever the shared `['file-read',
       // path]` entry holds predates it: dropped, not rewritten. This panel puts
       // no body into the shared cache -- it only reads the disk -- and a
@@ -1099,17 +1107,17 @@ export default memo(forwardRef<MarkdownPanelHandle, Props>(function MarkdownPane
       evictFileRead()
       if (editGenRef.current === editGen) setDirty(false)
       invalidateFileDiffs(qc, filePath)
+      return true
     }
     catch (err) {
-      // The buffer stays as typed; the notice offers reload or overwrite.
       if ((err as { code?: unknown } | null)?.code === 'file_changed') setStaleSave(true)
       else setSaveError(err instanceof Error ? err.message : i18nT('components.markdownPanel.save_failed'))
+      return false
     }
-    finally { setSaving(false) }
+    finally { savingRef.current = false; setSaving(false) }
   }, [filePath, content, partial, onSave, qc, evictFileRead])
-  const handleSave = useCallback(() => saveBuffer(savedBaseline), [saveBuffer, savedBaseline])
-  const handleOverwrite = useCallback(() => saveBuffer(undefined), [saveBuffer])
-  // A clean buffer (reloaded, saved, or edits undone) has nothing left to guard.
+  const handleSave = useCallback(() => saveBuffer(false), [saveBuffer])
+  const handleOverwrite = useCallback(() => saveBuffer(true), [saveBuffer])
   useEffect(() => { if (!dirty) setStaleSave(false) }, [dirty])
   const staleNotice = staleSave && dirty ? <StaleSaveNotice saving={saving} onReload={handleCancel} onOverwrite={handleOverwrite} /> : null
 
@@ -1382,7 +1390,7 @@ export default memo(forwardRef<MarkdownPanelHandle, Props>(function MarkdownPane
       reportActionError(i18nT('components.markdownPanel.binary_file_cannot_be_added'))
       return
     }
-    if (dirty) await handleSave()
+    if (dirty && !(await handleSave())) return
     artifactState.snapshot()
   }, [undecodedBytes, dirty, handleSave, artifactState, reportActionError])
 

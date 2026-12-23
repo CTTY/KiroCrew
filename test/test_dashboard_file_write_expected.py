@@ -11,6 +11,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from dashboard_owner_helpers import as_owner
 
 from kiro_crew.dashboard.handlers import api_file_write
+from kiro_crew.dashboard.handlers.files import _holds_text
 
 OPENED = "opened\r\ntext é\n"
 
@@ -29,42 +30,41 @@ def opened(tmp_path):
         yield f
 
 
-async def _save(body: dict) -> tuple[int, dict]:
+async def _save(f, on_disk: bytes, **extra) -> int:
+    f.write_bytes(on_disk)
     app = web.Application()
     app.router.add_post("/api/file-write", api_file_write)
     async with TestClient(TestServer(as_owner(app))) as client:
+        body = {"path": str(f), "content": "mine", **extra}
         resp = await client.post("/api/file-write", json=body)
-        return resp.status, await resp.json()
+        if resp.status == 409:
+            assert (await resp.json())["code"] == "file_changed"
+        return resp.status
 
 
 @pytest.mark.asyncio
-async def test_matching_expected_writes(opened):
-    status, _ = await _save({"path": str(opened), "content": "mine", "expected": OPENED})
-    assert status == 200
-    assert opened.read_bytes() == b"mine"
+@pytest.mark.parametrize(
+    "on_disk, extra, status",
+    [
+        (OPENED.encode(), {"expected": OPENED}, 200),
+        # The browser's text decode drops a leading BOM from the tab's baseline.
+        (b"\xef\xbb\xbf" + OPENED.encode(), {"expected": OPENED}, 200),
+        # A new length, a same-length edit and a line-ending change.
+        (b"agent wrote this", {"expected": OPENED}, 409),
+        ("opened\r\ntext è\n".encode(), {"expected": OPENED}, 409),
+        (b"opened\ntext \xc3\xa9\n", {"expected": OPENED}, 409),
+        # An older client, or an explicit overwrite, sends no baseline.
+        (b"agent wrote this", {}, 200),
+        (OPENED.encode(), {"expected": 3}, 400),
+    ],
+)
+async def test_save_checks_the_baseline(opened, on_disk, extra, status):
+    assert await _save(opened, on_disk, **extra) == status
+    assert opened.read_bytes() == (b"mine" if status == 200 else on_disk)
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("on_disk", ["agent wrote this", "opened\r\ntext è\n", "opened\ntext é\n"])
-async def test_changed_file_is_kept_and_answers_409(opened, on_disk):
-    """A new length, a same-length edit and a line-ending change are all caught."""
+@pytest.mark.parametrize("on_disk, holds", [(OPENED, True), ("other", False)])
+def test_holds_text_by_name(opened, on_disk, holds):
+    """The branch with no pinned descriptor (Windows) reads the file by name."""
     opened.write_bytes(on_disk.encode())
-    status, body = await _save({"path": str(opened), "content": "mine", "expected": OPENED})
-    assert (status, body["code"]) == (409, "file_changed")
-    assert opened.read_bytes() == on_disk.encode()
-
-
-@pytest.mark.asyncio
-async def test_save_without_expected_overwrites(opened):
-    """An older client, or an explicit overwrite, sends no base and writes."""
-    opened.write_bytes(b"agent wrote this")
-    status, _ = await _save({"path": str(opened), "content": "mine"})
-    assert status == 200
-    assert opened.read_bytes() == b"mine"
-
-
-@pytest.mark.asyncio
-async def test_non_string_expected_is_rejected(opened):
-    status, body = await _save({"path": str(opened), "content": "mine", "expected": 3})
-    assert (status, body["code"]) == (400, "invalid_request")
-    assert opened.read_bytes() == OPENED.encode()
+    assert _holds_text(str(opened), None, opened.stat().st_size, OPENED) is holds

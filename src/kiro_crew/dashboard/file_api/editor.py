@@ -418,10 +418,13 @@ async def api_file_write(request: web.Request) -> web.Response:
         return body_err
     assert body is not None  # read_bounded_json returns (dict, None) on success
 
+    # Optional: the text the editor read or last saved. Without it, the save overwrites.
+    expected = body.get("expected")
+    args = {"path": body.get("path", ""), "content": body.get("content", "")}
+    if expected is not None:
+        args["expected"] = expected
     try:
-        validate_tool_args(
-            {"path": body.get("path", ""), "content": body.get("content", "")}, FILE_WRITE_SCHEMA
-        )
+        validate_tool_args(args, FILE_WRITE_SCHEMA)
     except ValidationError:
         _sel().log_tool_invocation(
             session_key="dashboard",
@@ -430,13 +433,6 @@ async def api_file_write(request: web.Request) -> web.Response:
             resources=body.get("path", ""),
         )
         return web.json_response({"error": "invalid input"}, status=400)
-    # Optional: the text the editor opened or last saved. A client that sends
-    # none (an older tab, an explicit overwrite) writes as before.
-    expected = body.get("expected")
-    if expected is not None and not isinstance(expected, str):
-        return web.json_response(
-            {"error": "expected must be a string", "code": "invalid_request"}, status=400
-        )
 
     # Off-loop: validation and the stat are filesystem syscalls that must not
     # run on the event loop (see _probe_request_path).
@@ -468,7 +464,7 @@ async def api_file_write(request: web.Request) -> web.Response:
             _sel().log_tool_invocation(
                 session_key="dashboard",
                 tool_name="file_write",
-                outcome="denied",
+                outcome="failure",
                 resources=path,
                 error="file_changed",
             )

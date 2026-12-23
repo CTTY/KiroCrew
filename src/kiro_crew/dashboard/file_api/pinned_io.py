@@ -688,34 +688,33 @@ async def api_file_kinds(request: web.Request) -> web.Response:
 
 
 def _holds_text(path: str, fd: int | None, size: int, expected: str) -> bool:
-    """Whether the file holds exactly *expected*, encoded as UTF-8.
+    """Whether the file holds exactly *expected* as UTF-8, or a BOM plus it.
 
-    The editor's buffer came from a strict UTF-8 decode with no newline
-    translation (a lossy or capped read cannot be saved), so the bytes compare
-    exactly. A size mismatch answers without reading the file. *fd* is the leaf
-    descriptor already open for the access-control carry; ``None`` reads by name.
+    The buffer came from a strict decode with no newline translation, and the
+    browser's text decode drops a leading BOM. A size mismatch answers without
+    a read. *fd* is the open leaf descriptor; ``None`` reads by name.
     """
     want = expected.encode("utf-8", errors="surrogatepass")
-    if len(want) != size:
+    bom = b"\xef\xbb\xbf"
+    if size not in (len(want), len(want) + len(bom)):
         return False
     if fd is None:
         with open(path, "rb") as f:
-            return f.read() == want
-    chunks = []
-    while chunk := os.read(fd, 1 << 20):
-        chunks.append(chunk)
-    return b"".join(chunks) == want
+            data = f.read()
+    else:
+        chunks = []
+        while chunk := os.read(fd, 1 << 20):
+            chunks.append(chunk)
+        data = b"".join(chunks)
+    return data in (want, bom + want)
 
 
 def _file_write_blocking(path: str, content: str, expected: str | None = None) -> str | None:
     """Replace *path*'s contents atomically, carrying its access controls.
 
     Returns ``None`` on success or ``"notfound"`` when the target was rejected;
-    any other failure propagates for the caller to log. With *expected* (the
-    text the editor opened or last saved), a file that does not hold it is
-    left alone and ``"changed"`` comes back: the agent or another program wrote
-    it meanwhile, and the save must not drop that write. The check and the
-    replace are not one atomic step; a write landing between them is lost.
+    any other failure propagates for the caller to log. A file that does not
+    hold *expected* is left alone with ``"changed"`` (check, then replace).
 
     Split out of :func:`api_file_write` so the whole transaction runs OFF the
     event loop. Every call in here is a blocking filesystem call, and on a

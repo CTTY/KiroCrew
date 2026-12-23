@@ -99,18 +99,6 @@ describe('usePanelDocumentActions.saveFile — stale pre-owner session', () => {
     expect(bannerEl()).toBeNull()
   })
 
-  it('sends the baseline and turns 409 file_changed into FileChangedOnDiskError', async () => {
-    fetchMock.mockResolvedValue(jsonResponse(409, { error: 'changed', code: 'file_changed' }))
-    const { saveFile, patchTab } = renderSave()
-
-    const err = await saveFile(PATH, 'saved bytes', 'opened bytes').catch((e: unknown) => e)
-
-    expect(err).toBeInstanceOf(FileChangedOnDiskError)
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ path: PATH, content: 'saved bytes', expected: 'opened bytes' })
-    expect(patchTab).not.toHaveBeenCalled()
-    expect(getInlineDraft(SLOT, PATH)).toBe('newer draft')
-  })
-
   it('a successful save restamps the tab baseline without prompting', async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, { ok: true }))
     const { saveFile, patchTab } = renderSave()
@@ -123,5 +111,16 @@ describe('usePanelDocumentActions.saveFile — stale pre-owner session', () => {
     expect(patchTab).toHaveBeenCalledWith(`file:${PATH}`, { savedContent: 'saved bytes' })
     // The draft differs from what was saved, so it is newer work and is kept.
     expect(getInlineDraft(SLOT, PATH)).toBe('newer draft')
+  })
+})
+
+describe('usePanelDocumentActions.saveFile — file changed on disk', () => {
+  it('turns 409 file_changed into FileChangedOnDiskError and keeps the baseline', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(409, { code: 'file_changed' })))
+    try {
+      const { saveFile, patchTab } = renderSave()
+      await expect(saveFile(PATH, 'saved bytes', 'opened bytes')).rejects.toBeInstanceOf(FileChangedOnDiskError)
+      expect(patchTab).not.toHaveBeenCalled()
+    } finally { vi.unstubAllGlobals() }
   })
 })

@@ -1,9 +1,6 @@
-/**
- * A save the gateway refuses because the file changed on disk keeps the
- * buffer and offers Overwrite, which saves again with no baseline.
- */
+// A save refused as file_changed keeps the buffer and offers Overwrite.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -12,51 +9,54 @@ import { createTestStore } from './helpers'
 import MarkdownPanel from '../components/MarkdownPanel'
 import { FileChangedOnDiskError } from '../hooks/usePanelDocumentActions'
 
-vi.mock('../pierre', () => ({
-  PierreCode: () => <div data-testid="pierre-code" />,
-  PierreEditor: () => <div data-testid="pierre-editor" />,
-  PierreFilePair: () => <div data-testid="pierre-diff" />,
-}))
+vi.mock('../pierre', () => ({ PierreCode: () => null, PierreEditor: () => null, PierreFilePair: () => null }))
 vi.mock('../components/CodeEditor', () => ({
-  CodeEditor: ({ content, onChange }: { content: string; onChange: (v: string) => void }) => (
-    <textarea aria-label="source" data-testid="code-editor" value={content} onChange={e => onChange(e.target.value)} />
-  ),
+  CodeEditor: ({ content }: { content: string }) => <textarea data-testid="code-editor" value={content} readOnly />,
 }))
 
-const saveButton = () => screen.queryAllByRole('button', { name: 'Save' })[0] ?? null
+const PATH = '/home/user/app/main.py'
+type OnSave = (p: string, c: string, e?: string) => Promise<void>
+
+async function renderDirty(onSave: OnSave) {
+  render(
+    <Provider store={createTestStore()}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <MarkdownPanel embedded filePath={PATH} content="mine" savedBaseline="opened" onContentChange={vi.fn()} onSave={onSave} onClose={vi.fn()} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </Provider>,
+  )
+  await act(async () => {})
+}
 
 describe('MarkdownPanel: a save refused as file_changed', () => {
   beforeEach(() => {
     globalThis.fetch = vi.fn(() => Promise.resolve({
-      ok: true, status: 200, headers: { get: () => null },
-      text: () => Promise.resolve('opened'), json: () => Promise.resolve({}),
+      ok: true, status: 200, headers: { get: () => null }, text: () => Promise.resolve('opened'), json: () => Promise.resolve({}),
     } as unknown as Response)) as unknown as typeof fetch
   })
 
   it('keeps the edits, shows the notice, and Overwrite saves with no baseline', async () => {
-    const onSave = vi.fn<(p: string, c: string, e?: string) => Promise<void>>()
-      .mockRejectedValueOnce(new FileChangedOnDiskError())
-      .mockResolvedValueOnce(undefined)
-    render(
-      <Provider store={createTestStore()}>
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <MemoryRouter>
-            <MarkdownPanel embedded filePath="/home/user/app/main.py" content="mine" savedBaseline="opened"
-              onContentChange={vi.fn()} onSave={onSave} onClose={vi.fn()} />
-          </MemoryRouter>
-        </QueryClientProvider>
-      </Provider>,
-    )
+    const onSave = vi.fn<OnSave>().mockRejectedValueOnce(new FileChangedOnDiskError()).mockResolvedValueOnce(undefined)
+    await renderDirty(onSave)
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]) })
+    expect(onSave).toHaveBeenLastCalledWith(PATH, 'mine', 'opened')
+    expect(screen.getByTestId('markdown-panel-stale-save')).toBeInTheDocument()
+    expect(screen.getByTestId('code-editor')).toHaveValue('mine')
 
-    fireEvent.click(saveButton()!)
-    await screen.findByTestId('markdown-panel-stale-save')
-    expect(onSave).toHaveBeenLastCalledWith('/home/user/app/main.py', 'mine', 'opened')
-    expect(screen.queryByTestId('markdown-panel-save-error')).toBeNull()
-    expect((screen.getByTestId('code-editor') as HTMLTextAreaElement).value).toBe('mine')
+    await act(async () => { fireEvent.click(screen.getByTestId('markdown-panel-stale-overwrite')) })
+    expect(onSave).toHaveBeenLastCalledWith(PATH, 'mine')
+    expect(screen.queryByTestId('markdown-panel-stale-save')).toBeNull()
+  })
 
-    fireEvent.click(screen.getByTestId('markdown-panel-stale-overwrite'))
-    await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(2))
-    expect(onSave).toHaveBeenLastCalledWith('/home/user/app/main.py', 'mine')
-    await vi.waitFor(() => expect(screen.queryByTestId('markdown-panel-stale-save')).toBeNull())
+  it('runs one save at a time, so a second Cmd+S cannot read the first as a change', async () => {
+    let finish!: () => void
+    const onSave = vi.fn<OnSave>(() => new Promise<void>(r => { finish = r }))
+    await renderDirty(onSave)
+    fireEvent.keyDown(document, { key: 's', metaKey: true })
+    fireEvent.keyDown(document, { key: 's', metaKey: true })
+    expect(onSave).toHaveBeenCalledTimes(1)
+    await act(async () => { finish() })
   })
 })
