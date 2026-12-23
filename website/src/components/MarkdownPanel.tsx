@@ -95,7 +95,9 @@ interface Props {
    *  the caller has no verdict to report and the stored one stands. `partial`
    *  travels the same way, for the same read. */
   onDiskContent?: (c: string, binary?: boolean, partial?: PartialCause | false) => void
-  onSave: (filePath: string, content: string) => Promise<void>
+  /** `expected` is the saved baseline the write must still find on disk;
+   *  undefined overwrites. A refused save throws an error with code `file_changed`. */
+  onSave: (filePath: string, content: string, expected?: string) => Promise<void>
   onClose: () => void
   liveWatch?: boolean
   /** Hands the comment batch to chat. Returning (or resolving) `false`, or
@@ -182,6 +184,7 @@ import { useDocumentImeLatch, useImeGuard } from '../hooks/useImeGuard'
 import { useScrollMemory } from '../hooks/useScrollMemory'
 import { pathBasename, uploadDisplayName } from '../utils/pathBasename'
 import { overlayCaptionClearancePx } from '../lib/electron'
+import StaleSaveNotice from './StaleSaveNotice'
 
 /**
  * File types that render through a dedicated viewer instead of a text editor.
@@ -1078,13 +1081,16 @@ export default memo(forwardRef<MarkdownPanelHandle, Props>(function MarkdownPane
    *  catch-up latch left `due` by the first edit, the clean flip would start a
    *  read that puts the just-written text back over it. */
   const editGenRef = useRef(0)
-  const handleSave = useCallback(async () => {
+  /** Set when the gateway refused a save because the file changed on disk. */
+  const [staleSave, setStaleSave] = useState(false)
+  // `expected` undefined is the explicit overwrite: the write replaces the disk.
+  const saveBuffer = useCallback(async (expected: string | undefined) => {
     // Every path to a save (button, Cmd+S, Snapshot) lands here.
     if (partial) { setSaveError(i18nT('components.markdownPanel.partial_copy_cannot_save', { reason: partialReason(partial) })); return }
-    setSaving(true); setSaveError(null)
+    setSaving(true); setSaveError(null); setStaleSave(false)
     const editGen = editGenRef.current
     try {
-      await onSave(filePath, content)
+      await (expected === undefined ? onSave(filePath, content) : onSave(filePath, content, expected))
       // The disk now holds `content`, so whatever the shared `['file-read',
       // path]` entry holds predates it: dropped, not rewritten. This panel puts
       // no body into the shared cache -- it only reads the disk -- and a
@@ -1094,9 +1100,18 @@ export default memo(forwardRef<MarkdownPanelHandle, Props>(function MarkdownPane
       if (editGenRef.current === editGen) setDirty(false)
       invalidateFileDiffs(qc, filePath)
     }
-    catch (err) { setSaveError(err instanceof Error ? err.message : i18nT('components.markdownPanel.save_failed')) }
+    catch (err) {
+      // The buffer stays as typed; the notice offers reload or overwrite.
+      if ((err as { code?: unknown } | null)?.code === 'file_changed') setStaleSave(true)
+      else setSaveError(err instanceof Error ? err.message : i18nT('components.markdownPanel.save_failed'))
+    }
     finally { setSaving(false) }
   }, [filePath, content, partial, onSave, qc, evictFileRead])
+  const handleSave = useCallback(() => saveBuffer(savedBaseline), [saveBuffer, savedBaseline])
+  const handleOverwrite = useCallback(() => saveBuffer(undefined), [saveBuffer])
+  // A clean buffer (reloaded, saved, or edits undone) has nothing left to guard.
+  useEffect(() => { if (!dirty) setStaleSave(false) }, [dirty])
+  const staleNotice = staleSave && dirty ? <StaleSaveNotice saving={saving} onReload={handleCancel} onOverwrite={handleOverwrite} /> : null
 
   const handleSaveRef = useRef(handleSave)
   useEffect(() => { handleSaveRef.current = handleSave }, [handleSave])
@@ -1454,6 +1469,7 @@ export default memo(forwardRef<MarkdownPanelHandle, Props>(function MarkdownPane
       }
     >
       {panelNotices}
+      {staleNotice}
       {/* Comment hint for markdown files */}
       {isMarkdown && !editing && onSubmitComments && hint.show && (
         <CommentHint image={hint.image} isNew={hint.isNew} onDismiss={hint.dismiss} />
@@ -1583,7 +1599,7 @@ export default memo(forwardRef<MarkdownPanelHandle, Props>(function MarkdownPane
             <button className="p-1.5 rounded-md border border-border text-muted hover:text-text hover:border-border-strong cursor-pointer transition-all" onClick={() => { void guardDraft(() => setFullscreen(false)) }} title={i18nT('components.markdownPanel.exit_full_screen_esc')} aria-label={i18nT('components.markdownPanel.exit_full_screen')}><Minimize2 size={14} /></button>
           </div>
         </div>
-        {panelNotices && <div className="px-16">{panelNotices}</div>}
+        {(panelNotices || staleNotice) && <div className="px-16">{panelNotices}{staleNotice}</div>}
         {isMarkdown && !editing && onSubmitComments && hint.show && <div className="px-16"><CommentHint image={hint.image} isNew={hint.isNew} onDismiss={hint.dismiss} /></div>}
         {lastCopy && <div className="px-4 sm:px-16"><MissingFileBanner onDownload={downloadLastCopy} onCopy={() => { void copyLastCopy() }} copied={lastCopyCopied} partial={partialCopy} /></div>}
         {/* Body */}

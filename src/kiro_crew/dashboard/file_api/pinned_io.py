@@ -687,11 +687,35 @@ async def api_file_kinds(request: web.Request) -> web.Response:
     return web.json_response({"kinds": {p: v[0] for p, v in zip(unique, verdicts)}})
 
 
-def _file_write_blocking(path: str, content: str) -> str | None:
+def _holds_text(path: str, fd: int | None, size: int, expected: str) -> bool:
+    """Whether the file holds exactly *expected*, encoded as UTF-8.
+
+    The editor's buffer came from a strict UTF-8 decode with no newline
+    translation (a lossy or capped read cannot be saved), so the bytes compare
+    exactly. A size mismatch answers without reading the file. *fd* is the leaf
+    descriptor already open for the access-control carry; ``None`` reads by name.
+    """
+    want = expected.encode("utf-8", errors="surrogatepass")
+    if len(want) != size:
+        return False
+    if fd is None:
+        with open(path, "rb") as f:
+            return f.read() == want
+    chunks = []
+    while chunk := os.read(fd, 1 << 20):
+        chunks.append(chunk)
+    return b"".join(chunks) == want
+
+
+def _file_write_blocking(path: str, content: str, expected: str | None = None) -> str | None:
     """Replace *path*'s contents atomically, carrying its access controls.
 
     Returns ``None`` on success or ``"notfound"`` when the target was rejected;
-    any other failure propagates for the caller to log.
+    any other failure propagates for the caller to log. With *expected* (the
+    text the editor opened or last saved), a file that does not hold it is
+    left alone and ``"changed"`` comes back: the agent or another program wrote
+    it meanwhile, and the save must not drop that write. The check and the
+    replace are not one atomic step; a write landing between them is lost.
 
     Split out of :func:`api_file_write` so the whole transaction runs OFF the
     event loop. Every call in here is a blocking filesystem call, and on a
@@ -749,6 +773,8 @@ def _file_write_blocking(path: str, content: str) -> str | None:
         # always hands back a descriptor, so the mode comes from the same inode
         # the ACL does and neither is re-resolved.
         src_stat = os.fstat(src_fd) if src_fd is not None else os.stat(path)
+        if expected is not None and not _holds_text(path, src_fd, src_stat.st_size, expected):
+            return "changed"
         # mode= carries copymode's permission bits, and
         # preserve_access_control_from is ADDITIVE to it: bits alone drop a named
         # POSIX ACL (system.posix_acl_access) the owner set, silently, the moment

@@ -430,6 +430,13 @@ async def api_file_write(request: web.Request) -> web.Response:
             resources=body.get("path", ""),
         )
         return web.json_response({"error": "invalid input"}, status=400)
+    # Optional: the text the editor opened or last saved. A client that sends
+    # none (an older tab, an explicit overwrite) writes as before.
+    expected = body.get("expected")
+    if expected is not None and not isinstance(expected, str):
+        return web.json_response(
+            {"error": "expected must be a string", "code": "invalid_request"}, status=400
+        )
 
     # Off-loop: validation and the stat are filesystem syscalls that must not
     # run on the event loop (see _probe_request_path).
@@ -454,7 +461,21 @@ async def api_file_write(request: web.Request) -> web.Response:
     try:
         # Off the event loop: see _file_write_blocking's own note on why the
         # whole transaction is offloaded rather than each call individually.
-        outcome = await asyncio.to_thread(_file_write_blocking, path, body.get("content", ""))
+        outcome = await asyncio.to_thread(
+            _file_write_blocking, path, body.get("content", ""), expected
+        )
+        if outcome == "changed":
+            _sel().log_tool_invocation(
+                session_key="dashboard",
+                tool_name="file_write",
+                outcome="denied",
+                resources=path,
+                error="file_changed",
+            )
+            return web.json_response(
+                {"error": "the file changed on disk since it was opened", "code": "file_changed"},
+                status=409,
+            )
         if outcome == "notfound":
             _sel().log_tool_invocation(
                 session_key="dashboard",

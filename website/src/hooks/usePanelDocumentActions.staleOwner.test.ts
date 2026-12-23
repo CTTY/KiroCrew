@@ -12,7 +12,7 @@ import { renderHook } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query'
 
 import { STALE_OWNER_SESSION_CODE, __resetAuthRecoveryStateForTests } from '../api/client'
-import { usePanelDocumentActions } from './usePanelDocumentActions'
+import { FileChangedOnDiskError, usePanelDocumentActions } from './usePanelDocumentActions'
 import { clearInlineDraft, getInlineDraft, setInlineDraft, type usePanelTabs } from './usePanelTabs'
 
 const PATH = '/repo/main/notes.md'
@@ -97,6 +97,18 @@ describe('usePanelDocumentActions.saveFile — stale pre-owner session', () => {
     await expect(saveFile(PATH, 'saved bytes')).rejects.toThrow('Save failed: 401')
 
     expect(bannerEl()).toBeNull()
+  })
+
+  it('sends the baseline and turns 409 file_changed into FileChangedOnDiskError', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(409, { error: 'changed', code: 'file_changed' }))
+    const { saveFile, patchTab } = renderSave()
+
+    const err = await saveFile(PATH, 'saved bytes', 'opened bytes').catch((e: unknown) => e)
+
+    expect(err).toBeInstanceOf(FileChangedOnDiskError)
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ path: PATH, content: 'saved bytes', expected: 'opened bytes' })
+    expect(patchTab).not.toHaveBeenCalled()
+    expect(getInlineDraft(SLOT, PATH)).toBe('newer draft')
   })
 
   it('a successful save restamps the tab baseline without prompting', async () => {
